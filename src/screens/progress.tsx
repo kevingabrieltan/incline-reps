@@ -1,3 +1,4 @@
+import {AnimatedBar} from '../motion';
 import React,{useCallback,useState} from 'react';
 import {View} from 'react-native';
 import {router,useLocalSearchParams} from 'expo-router';
@@ -37,11 +38,13 @@ export function Analytics(){
  {!ex&&data.lib.map(e=><Button key={e.id} label={e.name} onPress={()=>{E(e.id);M(e.load_type==='External'?'Weight':'Reps')}}/>)}
  {!!ex&&<><Row>{[...(loadMetrics&&!selected?.tracking.includes('Unilateral')?['Weight']:[]),'Reps',...(loadMetrics?['Volume']:[]),...(estimate&&selected?.tracking==='Bilateral'?['Est. 1RM']:[])].map(m=><Button key={m} label={m} primary={metric===m} onPress={()=>M(m)}/>)}</Row>
  <Card><Label heading>{metric}{metric!=='Reps'?' · kg':''}</Label>
- {values.length?values.slice(-30).map((v,i)=><View key={i} style={{gap:4}}><Label muted>{date(v.date)} · {round(v[key])}</Label><View style={{height:9,backgroundColor:c.line,borderRadius:5}}><View style={{height:9,width:(100*v[key]/max)+'%',backgroundColor:c.accent,borderRadius:5}}/></View></View>):<Label muted>No completed working sets in this range.</Label>}
+ {values.length?values.slice(-30).map((v,i)=><View key={i} style={{gap:4}}><Label muted>{date(v.date)} · {round(v[key])}</Label><AnimatedBar fraction={v[key]/max} color={c.accent} track={c.line}/></View>):<Label muted>No completed working sets in this range.</Label>}
  <Label muted>Estimated 1RM uses the Epley formula for external-load exercises. Volume uses recorded external load and repetitions. Separate-side volume is summed across sides.</Label></Card>
  {values.length>0&&<Card><Label heading>Best in range</Label><Label>{loadMetrics?round(Math.max(...values.map(v=>v.weight)))+' kg · highest combined load':'Bodyweight / assisted tracking'}</Label><Label>{Math.max(...values.map(v=>v.reps))} reps · highest repetitions</Label>{estimate&&<Label>{round(Math.max(...values.map(v=>v.est)))} kg · estimated 1RM</Label>}</Card>}</>}
  <Button label="Back to home" onPress={()=>router.replace('/')}/></Page>
 }
+
+
 
 
 

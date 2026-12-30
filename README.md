@@ -1,4 +1,4 @@
-# IronLog
+# Incline Reps
 
 An offline-first Android bodybuilding logbook built with Expo, React Native, Expo Router, TypeScript and Expo SQLite. The app stores workout data on the device. No account is needed to use an installed build.
 

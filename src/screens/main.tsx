@@ -1,34 +1,55 @@
+import {View} from 'react-native';
+import {SafeAreaView} from 'react-native-safe-area-context';
+import {DashboardHeader,DashboardHero,DashboardLink,MetricTile,WeekStrip} from './dashboardVisuals';
+import {Entrance} from '../motion';
 import {ActivitySummary} from './activity';
 import React,{useCallback,useState} from 'react';
 import {useSQLiteContext} from 'expo-sqlite';
 import {router} from 'expo-router';
-import {Button,Card,Field,Label,Page,Row,date,confirm,perform} from '../ui';
+import {Button,Card,Field,Label,Page,Row,date,confirm,perform,useColors} from '../ui';
 import {useLoad} from '../hooks';
 import {Exercise,Routine,Session,startSession} from '../db';
 import {cloneRoutine,deleteRoutine} from '../actions';
 export const act=(fn:()=>Promise<void>)=>()=>{void perform(fn)};
+function currentWeek(rows:{started:number}[]){
+ const start=new Date();start.setHours(0,0,0,0);start.setDate(start.getDate()-((start.getDay()+6)%7));
+ return Array.from({length:7},(_,i)=>{
+  const d=new Date(start);d.setDate(d.getDate()+i);const end=new Date(d);end.setDate(end.getDate()+1);
+  return {label:d.toLocaleDateString(undefined,{weekday:'short'}).slice(0,2),count:rows.filter(r=>r.started>=d.getTime()&&r.started<end.getTime()).length,today:d.toDateString()===new Date().toDateString()};
+ });
+}
 export function Home(){
- const db=useSQLiteContext();
+ const db=useSQLiteContext();const c=useColors();
  const {data,refresh}=useLoad(useCallback(async()=>{
   const active=await db.getFirstAsync<Session>('SELECT * FROM sessions WHERE finished IS NULL');
   const last=await db.getFirstAsync<Session>('SELECT * FROM sessions WHERE finished IS NOT NULL ORDER BY finished DESC LIMIT 1');
   const stats=await db.getFirstAsync<{total:number;week:number}>('SELECT COUNT(*) total,COALESCE(SUM(CASE WHEN started>=? THEN 1 ELSE 0 END),0) week FROM sessions WHERE finished IS NOT NULL',Date.now()-7*86400000);
   const routines=await db.getAllAsync<Routine>('SELECT * FROM routines ORDER BY name');
-  return {active,last,stats,routines};
- },[db]),{active:null as Session|null,last:null as Session|null,stats:null as {total:number;week:number}|null,routines:[] as Routine[]});
+  const since=new Date();since.setHours(0,0,0,0);since.setDate(since.getDate()-((since.getDay()+6)%7));
+  const recent=await db.getAllAsync<{started:number}>('SELECT started FROM sessions WHERE finished IS NOT NULL AND started>=? AND started<?',since.getTime(),since.getTime()+8*86400000);
+  return {active,last,stats,routines,week:currentWeek(recent)};
+ },[db]),{active:null as Session|null,last:null as Session|null,stats:null as {total:number;week:number}|null,routines:[] as Routine[],week:currentWeek([])});
  const start=(name?:string,id?:number)=>act(async()=>{router.push('/session/'+await startSession(db,name,id));refresh()});
  const day=new Date().getDay();
  const scheduled=data.routines.filter(r=>{try{return (JSON.parse(r.days) as number[]).includes(day)}catch{return false}});
- return <Page><Label heading>{new Date().toLocaleDateString(undefined,{weekday:'long',month:'long',day:'numeric'})}</Label>
- <Card><Label muted>TRAINING LOG</Label><Button primary label={data.active?'Resume workout':'Start empty workout'} onPress={data.active?()=>router.push('/session/'+data.active!.id):start()}/>
- {scheduled.map(r=><Button key={r.id} label={'Start '+r.name} onPress={start(r.name,r.id)}/>)}
- {data.last&&<Button label="Repeat last workout" onPress={act(async()=>{router.push('/session/'+await repeatSession(db,data.last!.id))})}/>}</Card>
- <Card><Label heading>Activity</Label><Row><Label>{data.stats?.total??0} completed</Label><Label muted>·</Label><Label>{data.stats?.week??0} in 7 days</Label></Row>
- {data.last?<><Label muted>Last workout · {date(data.last.started)}</Label><Button label={data.last.name} onPress={()=>router.push('/session/'+data.last!.id)}/></>:<Label muted>Your completed workouts will appear here.</Label>}</Card>
+ const next=scheduled[0];
+ const startMain=data.active?()=>router.push('/session/'+data.active!.id):start(next?.name,next?.id);
+ return <SafeAreaView edges={['top']} style={{flex:1,backgroundColor:c.bg}}><Page>
+ <DashboardHeader onSettings={()=>router.push('/settings')}/>
+ <Entrance><DashboardHero active={!!data.active} scheduled={next?.name} onStart={startMain}/></Entrance>
+ {!data.active&&next&&<Button label="Start an empty workout" onPress={start()}/>}
+ {scheduled.slice(1).map(r=><Button key={r.id} label={'Start '+r.name} onPress={start(r.name,r.id)}/>)}
+ <Entrance delay={70}><WeekStrip days={data.week}/></Entrance>
+ <View style={{flexDirection:'row',gap:12}}>
+  <MetricTile value={data.stats?.total??0} label="Workouts logged" delay={90}/>
+  <MetricTile value={data.stats?.week??0} label="Last 7 days" delay={140}/>
+ </View>
+ {data.last&&<Entrance delay={140}><DashboardLink title={data.last.name} subtitle={'Last workout · '+date(data.last.started)} onPress={()=>router.push('/session/'+data.last!.id)}/>
+ <View style={{marginTop:8}}><Button label="Repeat last workout" onPress={act(async()=>{router.push('/session/'+await repeatSession(db,data.last!.id))})}/></View></Entrance>}
  <ActivitySummary/>
- <Button label="Progress & personal records" onPress={()=>router.push('/analytics')}/>
- <Button label="Training tools" onPress={()=>router.push('/tools')}/>
- <Button label="Settings & backups" onPress={()=>router.push('/settings')}/></Page>
+ <DashboardLink title="Progress & records" subtitle="Explore your training trends" onPress={()=>router.push('/analytics')}/>
+ <DashboardLink title="Training tools" subtitle="Plate calculator and bodyweight" onPress={()=>router.push('/tools')}/>
+ </Page></SafeAreaView>;
 }
 import type {SQLiteDatabase} from 'expo-sqlite';
 export async function repeatSession(db:SQLiteDatabase,id:number){
@@ -79,6 +100,8 @@ export function Library(){
  <Button label={e.favorite?'★ Favorite':'☆ Favorite'} onPress={act(async()=>{await db.runAsync('UPDATE exercises SET favorite=? WHERE id=?',e.favorite?0:1,e.id);refresh()})}/></Row></Card>)}
  {data.length>=limit&&<Button label="Load more" onPress={()=>setLimit(n=>n+50)}/>}</Page>
 }
+
+
 
 
 

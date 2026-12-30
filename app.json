@@ -1,18 +1,29 @@
 {
   "expo": {
-    "name": "IronLog",
-    "slug": "ironlog",
+    "name": "Incline Reps",
+    "slug": "incline-reps",
     "scheme": "ironlog",
     "version": "1.0.0",
-    "userInterfaceStyle": "automatic",
     "android": {
       "package": "com.ironlog.tracker",
-      "versionCode": 1,
       "adaptiveIcon": {
         "foregroundImage": "./assets/icon.png",
-        "backgroundColor": "#101214"
+        "backgroundColor": "#101113"
+      },
+      "versionCode": 5
+    },
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "3dde7353-9785-4a5c-a67d-6a04dd5b3bd2"
       }
     },
+    "userInterfaceStyle": "automatic",
+    "icon": "./assets/icon.png",
     "plugins": [
       "expo-router",
       "expo-sqlite",
@@ -21,23 +32,21 @@
       [
         "expo-splash-screen",
         {
-          "image": "./assets/icon.png",
+          "image": "./assets/splash-transparent.png",
           "imageWidth": 180,
-          "backgroundColor": "#101214"
+          "backgroundColor": "#0A0A0C"
         }
-      ]
+      ],
+      "expo-notifications"
     ],
-    "icon": "./assets/icon.png",
-    "extra": {
-      "router": {
-        "asyncRoutes": {
-          "web": true
-        }
-      },
-      "eas": {
-        "projectId": "fde57827-ac69-4546-bdfa-68a8c478dbc8"
-      }
+    "runtimeVersion": {
+      "policy": "fingerprint"
     },
-    "owner": "zeptagon"
+    "updates": {
+      "url": "https://u.expo.dev/3dde7353-9785-4a5c-a67d-6a04dd5b3bd2",
+      "checkAutomatically": "ON_LOAD",
+      "fallbackToCacheTimeout": 0
+    },
+    "ios": {}
   }
 }

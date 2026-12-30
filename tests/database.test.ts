@@ -20,7 +20,9 @@ test('migrations, routine snapshots and recovery',async()=>{
  try{
   await migrate(db);await migrate(db);
   assert.equal((await db.getFirstAsync<{user_version:number}>('PRAGMA user_version'))?.user_version,4);
-  const ex=await db.getFirstAsync<{id:number;name:string}>('SELECT id,name FROM exercises ORDER BY id LIMIT 1');assert.ok(ex);
+  assert.equal((await db.getFirstAsync<{n:number}>('SELECT COUNT(*) n FROM exercises'))?.n,0);
+  const inserted=await db.runAsync('INSERT INTO exercises(name,muscle,custom) VALUES(?,?,1)','My press','Chest');
+  const ex=await db.getFirstAsync<{id:number;name:string}>('SELECT id,name FROM exercises WHERE id=?',inserted.lastInsertRowId);assert.ok(ex);
   const r=await db.runAsync('INSERT INTO routines(name) VALUES(?)','Push');
   await db.runAsync('INSERT INTO routine_exercises(routine_id,exercise_id,position,targets) VALUES(?,?,?,?)',r.lastInsertRowId,ex.id,0,JSON.stringify({count:2,min:6,max:10}));
   const id=await startSession(db,'Push',r.lastInsertRowId);

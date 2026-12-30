@@ -1,12 +1,14 @@
+import {showDialog} from '../dialogs';
+import {fromKg,toKg,num} from '../logic';
 import React,{useCallback,useEffect,useState} from 'react';
 import {router,useLocalSearchParams} from 'expo-router';
 import {useSQLiteContext} from 'expo-sqlite';
 import {Button,Card,Field,Label,Page,Row,confirm,perform} from '../ui';
 import {useLoad} from '../hooks';
-import {Exercise,Routine} from '../db';
+import {Exercise,Routine,getSetting} from '../db';
 import {addRoutineExercise,move} from '../actions';
 import {act} from './main';
-import {Alert} from 'react-native';
+
 const muscles=['Chest','Upper chest','Back','Lats','Traps','Front delts','Side delts','Rear delts','Biceps','Triceps','Forearms','Quadriceps','Hamstrings','Glutes','Calves','Abdominals','Other'];
 const equipment=['Machine','Cable','Dumbbell','Barbell','Smith','Bodyweight','Bands','Other'];
 const movement=['Horizontal push','Horizontal pull','Vertical push','Vertical pull','Squat','Hip hinge','Knee flexion','Knee extension','Shoulder abduction','Elbow flexion','Elbow extension','Other'];
@@ -24,7 +26,7 @@ export function ExerciseEditor(){
  const save=async(skip=false)=>{
   if(!name.trim())throw new Error('Enter an exercise name.');
   if(!skip){const similar=await db.getAllAsync<{name:string}>('SELECT name FROM exercises WHERE lower(trim(name)) LIKE ? AND id!=?','%'+name.trim().toLowerCase()+'%',fresh?-1:Number(id));
-   if(similar.length){Alert.alert('Similar exercise exists',similar.slice(0,3).map(x=>x.name).join(', '),[{text:'Cancel'},{text:'Save anyway',onPress:()=>void perform(()=>save(true))}]);return;}}
+   if(similar.length){showDialog('Similar exercise exists',similar.slice(0,3).map(x=>x.name).join(', '),[{text:'Cancel'},{text:'Save anyway',onPress:()=>void perform(()=>save(true))}]);return;}}
   const params=[name.trim(),muscle,gear,category,moveType,tracking,load,JSON.stringify(secondary),description,notes];
   if(fresh)await db.runAsync('INSERT INTO exercises(name,muscle,equipment,category,movement,tracking,load_type,secondary,description,notes,custom) VALUES(?,?,?,?,?,?,?,?,?,?,1)',...params);
   else await db.runAsync('UPDATE exercises SET name=?,muscle=?,equipment=?,category=?,movement=?,tracking=?,load_type=?,secondary=?,description=?,notes=? WHERE id=?',...params,Number(id));
@@ -47,17 +49,41 @@ export function ExerciseEditor(){
  <Button primary label="Save exercise" disabled={!name.trim()} onPress={act(()=>save())}/>
  {!fresh&&<Button danger label="Archive exercise" onPress={()=>confirm('Archive exercise','History will be preserved. Existing routines may still reference this exercise.',act(async()=>{await db.runAsync('UPDATE exercises SET archived=1 WHERE id=?',Number(id));router.back()}))}/>}</Page>
 }
-type Target={count:number;min:number;max:number;rir:number|null;increment:number;rest:number;weight:number|null;notes:string};
-const defaults:Target={count:3,min:6,max:10,rir:null,increment:2.5,rest:120,weight:null,notes:''};
-function parseTarget(s:string):Target{try{return {...defaults,...JSON.parse(s)}}catch{return defaults}}
+type Target={count:number;weights:(number|null)[];rir:number|null};
 type RItem={id:number;name:string;group_key:string|null;targets:string};
-function TargetEditor({item,onSave}:{item:RItem;onSave:(target:string,group:string|null)=>void}){
- const [v,setV]=useState(()=>parseTarget(item.targets)),[group,setGroup]=useState(item.group_key??'');
- const fields:[keyof Target,string][]=[['count','Working sets'],['min','Min reps'],['max','Max reps'],['rir','Target RIR (optional)'],['increment','Load increment (kg)'],['rest','Rest seconds'],['weight','Starting weight (kg)']];
- return <Card><Label heading>{item.name}</Label>{fields.map(([k,label])=><Field key={k} label={label} keyboardType="decimal-pad" value={v[k]==null?'':String(v[k])} onChangeText={t=>{const n=t.trim()?Number(t.replace(',','.')):null;setV(old=>({...old,[k]:n!==null&&Number.isFinite(n)&&n>=0?n:null}))}}/>)}
- <Field label="Exercise notes" value={v.notes} onChangeText={notes=>setV({...v,notes})}/>
- <Field label="Group label (e.g. A, blank for none)" value={group} onChangeText={setGroup}/>
- <Button primary label="Save targets" onPress={()=>{if(!v.count||!Number.isInteger(v.count)||v.count>100||!v.min||!v.max||v.max<v.min){Alert.alert('Check targets','Enter valid set and repetition counts.');return;}onSave(JSON.stringify(v),group.trim()||null)}}/></Card>
+function parseTarget(s:string):Target{
+ try{
+  const old=JSON.parse(s) as Partial<Target> & {weight?:number|null};
+  const count=Math.max(1,Math.min(100,Math.floor(old.count||3)));
+  const weights=Array.from({length:count},(_,i)=>old.weights?.[i]??old.weight??null);
+  return {count,weights,rir:old.rir??null};
+ }catch{return {count:3,weights:[null,null,null],rir:null}}
+}
+function TargetEditor({item,onSave}:{item:RItem;onSave:(target:string)=>void}){
+ const db=useSQLiteContext();const [unit,U]=useState<'kg'|'lb'>('kg');
+ const [v,V]=useState(()=>parseTarget(item.targets)),[weights,W]=useState<string[]|null>(null);
+ useEffect(()=>{void perform(async()=>{
+  const u=(await getSetting(db,'unit','kg'))==='lb'?'lb':'kg';U(u);
+  W(v.weights.map(n=>n==null?'':String(Math.round(fromKg(n,u)*100)/100)));
+ })},[db]);
+ const resize=(n:number)=>{
+  const count=Math.max(1,Math.min(100,n));V(old=>({...old,count}));
+  W(old=>{const arr=old??[];return Array.from({length:count},(_,i)=>arr[i]??arr[arr.length-1]??'')});
+ };
+ const save=()=>{
+  if(!weights)return;
+  const parsed=weights.map(s=>s.trim()===''?null:num(s));
+  if(weights.some((s,i)=>s.trim()!==''&&parsed[i]===null)){showDialog('Check weights','Enter a valid non-negative weight or leave it blank.');return}
+  onSave(JSON.stringify({count:v.count,weights:parsed.map(n=>n==null?null:toKg(n,unit)),rir:v.rir}));
+ };
+ return <Card><Label heading>{item.name}</Label>
+ <Label muted>Working sets</Label><Row>
+ <Button label="−" disabled={!weights||v.count<=1} onPress={()=>resize(v.count-1)}/>
+ <Label heading>{v.count}</Label>
+ <Button label="+" disabled={!weights||v.count>=100} onPress={()=>resize(v.count+1)}/></Row>
+ {weights?.map((w,i)=><Field key={i} label={`Set ${i+1} weight (${unit})`} placeholder="Optional" keyboardType="decimal-pad" value={w} onChangeText={s=>W(old=>old?.map((x,j)=>j===i?s:x)??null)}/>)}
+ <Label muted>Target RIR · optional</Label><Row>{[null,0,1,2,3,4].map(n=><Button key={String(n)} label={n===null?'None':n===4?'4+':String(n)} primary={v.rir===n} onPress={()=>V(old=>({...old,rir:n}))}/>)}</Row>
+ <Button primary label="Save" disabled={!weights} onPress={save}/></Card>;
 }
 export function RoutineEditor(){
  const db=useSQLiteContext();const id=Number(useLocalSearchParams<{id:string}>().id);
@@ -73,14 +99,21 @@ export function RoutineEditor(){
  return <Page><Label heading>Edit routine</Label><Field label="Name" value={name} onChangeText={N}/><Field label="Notes" value={notes} onChangeText={Q}/>
  <Label muted>Scheduled days</Label><Row>{['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].map((d,i)=><Button key={d} label={d} primary={days.includes(i)} onPress={()=>D(days.includes(i)?days.filter(x=>x!==i):[...days,i])}/>)}</Row><Button primary label="Save routine details" onPress={save}/>
  <Label heading>Exercises</Label>
- {data.items.map((it,i)=><Card key={it.id}><Label>{i+1}. {it.name} {it.group_key?'· '+it.group_key:''}</Label><Row>
+ {data.items.map((it,i)=><Card key={it.id}><Label>{i+1}. {it.name}</Label><Row>
  <Button label="↑" disabled={i===0} onPress={act(async()=>{await move(db,'routine_exercises',id,it.id,-1);refresh()})}/>
  <Button label="↓" disabled={i===data.items.length-1} onPress={act(async()=>{await move(db,'routine_exercises',id,it.id,1);refresh()})}/>
  <Button label="Targets" onPress={()=>E(editing===it.id?null:it.id)}/>
  <Button danger label="Remove" onPress={()=>confirm('Remove exercise','Remove it from this routine?',act(async()=>{await db.runAsync('DELETE FROM routine_exercises WHERE id=?',it.id);refresh()}) )}/></Row>
- {editing===it.id&&<TargetEditor key={it.id} item={it} onSave={(t,g)=>void perform(async()=>{await db.runAsync('UPDATE routine_exercises SET targets=?,group_key=? WHERE id=?',t,g,it.id);E(null);refresh()})}/>}</Card>)}
+ {editing===it.id&&<TargetEditor key={it.id} item={it} onSave={t=>void perform(async()=>{await db.runAsync('UPDATE routine_exercises SET targets=? WHERE id=?',t,it.id);E(null);refresh()})}/>}</Card>)}
  <Field placeholder="Search exercises to add" value={q} onChangeText={S}/>
  {q.trim()&&data.lib.map(e=><Button key={e.id} label={'+ '+e.name} onPress={act(async()=>{await addRoutineExercise(db,id,e);S('');refresh()})}/>)}
  <Button label="+ Create custom exercise" onPress={()=>router.push('/exercise/new')}/></Page>
 }
+
+
+
+
+
+
+
 

@@ -1,3 +1,5 @@
+import {showDialog} from '../dialogs';
+import {AnimatedBar,SuccessPulse} from '../motion';
 import React,{useCallback,useEffect,useRef,useState} from 'react';
 import {Alert,Text,View} from 'react-native';
 import {router,useLocalSearchParams} from 'expo-router';
@@ -8,7 +10,7 @@ import {useKeepAwake} from 'expo-keep-awake';
 import {Exercise,Session,addExercise,allPast,getSetting,previous,setSetting} from '../db';
 import {sessionEntries,deleteSession,move} from '../actions';
 import {SetRow,SetKind,fromKg,toKg,num,prLabel,progression} from '../logic';
-import {Button,Card,Field,Label,Page,Row,confirm,perform} from '../ui';
+import {Button,Card,Field,Label,Page,Row,confirm,perform,useColors} from '../ui';
 import {useLoad} from '../hooks';
 import {act,repeatSession} from './main';
 const kinds:SetKind[]=['Working','Warm-up','Back-off','Drop'];
@@ -17,7 +19,7 @@ type Unit='kg'|'lb';
 function Awake(){useKeepAwake();return null}
 type Timer={end:number;remaining:number;paused:boolean;notification?:string};
 function RestTimer({seconds,notify,vibrate,visible,trigger}:{seconds:number;notify:boolean;vibrate:boolean;visible:boolean;trigger:number}){
- const db=useSQLiteContext();const [timer,T]=useState<Timer|null>(null),[now,N]=useState(Date.now());const last=useRef(0);
+ const db=useSQLiteContext();const c=useColors();const [timer,T]=useState<Timer|null>(null),[now,N]=useState(Date.now());const last=useRef(0);
  useEffect(()=>{getSetting(db,'timer','').then(v=>{try{if(v)T(JSON.parse(v))}catch{}});const i=setInterval(()=>N(Date.now()),500);return()=>clearInterval(i)},[db]);
  const save=async(t:Timer|null)=>{T(t);await setSetting(db,'timer',t?JSON.stringify(t):'')};
  useEffect(()=>{if(timer&&!timer.paused&&timer.end<=now&&last.current!==timer.end){last.current=timer.end;if(vibrate)void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(()=>{});}},[now,timer,vibrate]);
@@ -30,7 +32,8 @@ function RestTimer({seconds,notify,vibrate,visible,trigger}:{seconds:number;noti
  useEffect(()=>{if(trigger>0)void perform(()=>start(seconds))},[trigger]);
  const left=timer?timer.paused?timer.remaining:Math.max(0,Math.ceil((timer.end-now)/1000)):0;
  if(!visible)return null;
- return <Card><Label heading>Rest timer</Label><Text style={{color:'#8BAE42',fontSize:32,fontVariant:['tabular-nums'],fontWeight:'700'}}>{Math.floor(left/60)}:{String(left%60).padStart(2,'0')}</Text>
+ return <Card><Label heading>Rest timer</Label><Text style={{color:c.accent,fontSize:32,fontVariant:['tabular-nums'],fontWeight:'700'}}>{Math.floor(left/60)}:{String(left%60).padStart(2,'0')}</Text>
+ <AnimatedBar fraction={timer?left/Math.max(1,timer.remaining):0} color={c.accent} track={c.line}/>
  <Row>{[60,90,120,180].map(n=><Button key={n} label={n+'s'} onPress={act(()=>start(n))}/>)}</Row>
  <Row><Button primary label={timer&&left>0?'Reset':'Start'} onPress={act(()=>start(seconds))}/>
  {timer&&left>0&&<Button label={timer.paused?'Resume':'Pause'} onPress={act(async()=>{if(timer.paused){await start(left)}else{await cancel();await save({end:0,remaining:left,paused:true})}})}/>}
@@ -38,12 +41,12 @@ function RestTimer({seconds,notify,vibrate,visible,trigger}:{seconds:number;noti
  <CustomTimer onStart={n=>void perform(()=>start(n))}/></Card>
 }
 function CustomTimer({onStart}:{onStart:(n:number)=>void}){const [v,V]=useState('');return <Row><Field label="Custom seconds" keyboardType="number-pad" value={v} onChangeText={V}/><Button label="Start" disabled={!Number(v)||Number(v)<1||Number(v)>86400} onPress={()=>onStart(Math.floor(Number(v)))}/></Row>}
-function SetEditor({set,index,unit,entry,past,editable,onRefresh,onRest,increment}:{set:SetRow;index:number;unit:Unit;entry:Item;past:SetRow[];editable:boolean;onRefresh:()=>void;onRest:()=>void;increment:number}){
+function SetEditor({set,index,unit,entry,past,editable,onRefresh,onRest}:{set:SetRow;index:number;unit:Unit;entry:Item;past:SetRow[];editable:boolean;onRefresh:()=>void;onRest:()=>void}){
  const db=useSQLiteContext();const [w,W]=useState(set.weight==null?'':String(Math.round(fromKg(set.weight,unit)*100)/100)),[r,R]=useState(set.reps==null?'':String(set.reps));
  const [lw,LW]=useState(set.left_weight==null?'':String(Math.round(fromKg(set.left_weight,unit)*100)/100)),[rw,RW]=useState(set.right_weight==null?'':String(Math.round(fromKg(set.right_weight,unit)*100)/100));
  const [lr,LR]=useState(set.left_reps==null?'':String(set.left_reps)),[rr,RR]=useState(set.right_reps==null?'':String(set.right_reps));
  const queue=useRef<Promise<unknown>>(Promise.resolve());
- const write=(sql:string,...args:(string|number|null)[])=>{const p=queue.current.catch(()=>{}).then(()=>db.runAsync(sql,...args));queue.current=p;void p.catch(e=>Alert.alert('Save failed',String(e)));return p};
+ const write=(sql:string,...args:(string|number|null)[])=>{const p=queue.current.catch(()=>{}).then(()=>db.runAsync(sql,...args));queue.current=p;void p.catch(e=>showDialog('Save failed',String(e)));return p};
  const edit=(col:'weight'|'reps'|'left_weight'|'right_weight'|'left_reps'|'right_reps',t:string)=>{
   ({weight:W,reps:R,left_weight:LW,right_weight:RW,left_reps:LR,right_reps:RR}[col])(t);
   const n=num(t),v=n==null?null:col.includes('weight')?toKg(n,unit):Math.floor(n);
@@ -57,10 +60,10 @@ function SetEditor({set,index,unit,entry,past,editable,onRefresh,onRest,incremen
   if(!set.done && (separate?!(Number(lr)>0&&Number(rr)>0):!(Number(r)>0)))throw new Error('Enter repetitions before completing the set.');
   if(separate&&!set.done)await db.runAsync('UPDATE sets SET done=1,reps=?,weight=NULL WHERE id=?',Math.min(Number(lr),Number(rr)),set.id); else await db.runAsync('UPDATE sets SET done=? WHERE id=?',set.done?0:1,set.id);if(!set.done)onRest();
  });
- return <Card><Row><Label heading>Set {index+1}</Label>{pr&&<Label>★ {pr}</Label>}</Row>
+ return <Card selected={!!set.done}><Row><Label heading>Set {index+1}</Label>{!!set.done&&<SuccessPulse/>}{pr&&<Label>★ {pr}</Label>}</Row>
  {separate?<><Row>{field('L '+unit,lw,'left_weight')}{field('L reps',lr,'left_reps')}</Row><Row>{field('R '+unit,rw,'right_weight')}{field('R reps',rr,'right_reps')}</Row>
  {editable&&<Button label={'First: '+(set.first_side??'choose')} onPress={action(async()=>{await db.runAsync('UPDATE sets SET first_side=? WHERE id=?',set.first_side==='Left'?'Right':'Left',set.id)})}/>}</>:<Row>{entry.load_type!=='Bodyweight'&&entry.load_type!=='Reps only'&&field((entry.load_type==='Assisted'?'Assist ':'Load ')+unit,w,'weight')}{field('Reps',r,'reps')}</Row>}
- {editable&&<><Row>{entry.load_type!=='Bodyweight'&&entry.load_type!=='Reps only'&&!separate&&[-1,1].map(d=><Button key={d} label={(d<0?'−':'+')+increment} onPress={()=>edit('weight',String(Math.max(0,(num(w)??0)+d*increment)))}/>)}
+ {editable&&<><Row>
  <Button label={set.type} onPress={action(async()=>{await db.runAsync('UPDATE sets SET type=? WHERE id=?',kinds[(kinds.indexOf(set.type)+1)%kinds.length],set.id)})}/>
  <Button label={'RIR '+(set.rir==null?'—':set.rir===4?'4+':set.rir)} onPress={action(async()=>{await db.runAsync('UPDATE sets SET rir=? WHERE id=?',set.rir==null?0:set.rir===4?null:set.rir+1,set.id)})}/></Row>
  <Row><Button primary={!!set.done} label={set.done?'✓ Completed':'Complete set'} onPress={done}/>
@@ -76,9 +79,9 @@ export function SessionScreen(){
   const entries=await sessionEntries(db,id);
   const info=await Promise.all(entries.map(async e=>({...e,past:await previous(db,e.exercise_id,id),all:await allPast(db,e.exercise_id,id)})));
   const unit=(await getSetting(db,'unit','kg')) as Unit;
-  const rest=Number(await getSetting(db,'rest','120')),auto=await getSetting(db,'autoRest','0'),vibrate=await getSetting(db,'vibrate','0'),notify=await getSetting(db,'notify','0'),wake=await getSetting(db,'wake','0'),inc=Number(await getSetting(db,'increment',unit==='kg'?'2.5':'5'));
-  return {session,entries:info,unit,rest,auto,vibrate,notify,wake,inc};
- },[db,id]),{session:null as Session|null,entries:[] as (Item & {past:SetRow[];all:SetRow[]})[],unit:'kg' as Unit,rest:120,auto:'0',vibrate:'0',notify:'0',wake:'0',inc:2.5});
+  const rest=Number(await getSetting(db,'rest','120')),auto=await getSetting(db,'autoRest','0'),vibrate=await getSetting(db,'vibrate','0'),notify=await getSetting(db,'notify','0'),wake=await getSetting(db,'wake','0');
+  return {session,entries:info,unit,rest,auto,vibrate,notify,wake};
+ },[db,id]),{session:null as Session|null,entries:[] as (Item & {past:SetRow[];all:SetRow[]})[],unit:'kg' as Unit,rest:120,auto:'0',vibrate:'0',notify:'0',wake:'0'});
  const [lib,B]=useState<Exercise[]>([]);
  useEffect(()=>{if(!q.trim()){B([]);return}let live=true;db.getAllAsync<Exercise>('SELECT * FROM exercises WHERE archived=0 AND name LIKE ? ORDER BY name LIMIT 30','%'+q+'%').then(x=>{if(live)B(x)}).catch(()=>{});return()=>{live=false}},[db,q]);
  const [profiles,P]=useState<{id:number;name:string}[]>([]);
@@ -119,7 +122,7 @@ export function SessionScreen(){
  <Field label="Workout notes" defaultValue={data.session.notes} multiline onEndEditing={e=>void perform(async()=>{await db.runAsync('UPDATE sessions SET notes=? WHERE id=?',e.nativeEvent.text,id)})}/>
  <Button label={data.session.deload?'Deload ✓':'Mark as deload'} onPress={change('UPDATE sessions SET deload=? WHERE id=?',data.session.deload?0:1,id)}/></>}
  {data.entries.map((e,i)=>{
-  let targets:{count?:number;min?:number;max?:number;rir?:number|null;increment?:number;rest?:number}={};try{targets=JSON.parse((e as Item & {targets?:string}).targets??'{}')}catch{}
+  let targets:{count?:number;min?:number;max?:number;rir?:number|null;rest?:number}={};try{targets=JSON.parse((e as Item & {targets?:string}).targets??'{}')}catch{}
   const members=e.group_key?data.entries.filter(x=>x.group_key===e.group_key):[];
   const first=members.length>1&&members[0].id===e.id;
   const rounds=members.length?Math.min(...members.map(x=>x.sets.filter(s=>s.done&&s.type==='Working').length)):0;
@@ -132,16 +135,16 @@ export function SessionScreen(){
    });refresh();
   });
   const suggested=targets.max&&targets.count&&progression(e.sets,targets.min??1,targets.max,targets.count,targets.rir,e.sets.filter(s=>s.type==='Working'&&s.done).map(s=>s.rir));
-  return <Card key={e.id}><Label heading>{e.group_key?e.group_key+' · ':''}{e.name}</Label>{first&&<><Label muted>Group {e.group_key} · {rounds} complete rounds</Label>{editable&&<Button label="Add group round" onPress={addRound}/>}</>}
+  return <Card key={e.id}><Label heading>{e.name}</Label>{first&&<><Label muted>{rounds} complete rounds</Label>{editable&&<Button label="Add round" onPress={addRound}/>}</>}
   <Label muted>Previous: {e.past.map(p=>`${p.weight==null?'BW':Math.round(fromKg(p.weight,data.unit)*100)/100+' '+data.unit} × ${p.reps??'–'}`).join(' · ')||'No previous session'}</Label>
   {!!suggested&&<Label>Target reached. Consider increasing the load next time.</Label>}
-  {e.sets.map((set,j)=><SetEditor key={set.id+':'+data.unit} set={set} index={j} unit={data.unit} entry={e} past={e.all} editable={editable} onRefresh={refresh} increment={data.inc} onRest={()=>{if(data.auto==='1'){const n=e.sets.filter(s=>s.done&&s.type==='Working').length+1;const complete=members.length<2||members.filter(m=>m.id!==e.id).every(m=>m.sets.filter(s=>s.done&&s.type==='Working').length>=n);if(complete){RS(targets.rest??data.rest);AS(Date.now())}}}}/>)}
+  {e.sets.map((set,j)=><SetEditor key={set.id+':'+data.unit} set={set} index={j} unit={data.unit} entry={e} past={e.all} editable={editable} onRefresh={refresh} onRest={()=>{if(data.auto==='1'){const n=e.sets.filter(s=>s.done&&s.type==='Working').length+1;const complete=members.length<2||members.filter(m=>m.id!==e.id).every(m=>m.sets.filter(s=>s.done&&s.type==='Working').length>=n);if(complete){RS(targets.rest??data.rest);AS(Date.now())}}}}/>)}
   {editable&&<>{e.tracking!=='Bilateral'&&<Button label={e.side_mode?'Use combined tracking':'Track sides separately'} onPress={change('UPDATE session_exercises SET side_mode=? WHERE id=?',e.side_mode?0:1,e.id)}/>}<Row><Button label="+ Set" onPress={change('INSERT INTO sets(se_id,weight,reps,rir,type) SELECT ?,weight,reps,rir,type FROM sets WHERE se_id=? ORDER BY id DESC LIMIT 1',e.id,e.id)}/>
   {!e.sets.length&&<Button label="Add first set" onPress={change('INSERT INTO sets(se_id) VALUES(?)',e.id)}/>}
   <Button label="↑" disabled={i===0} onPress={act(async()=>{await move(db,'session_exercises',id,e.id,-1);refresh()})}/>
   <Button label="↓" disabled={i===data.entries.length-1} onPress={act(async()=>{await move(db,'session_exercises',id,e.id,1);refresh()})}/></Row>
   <Field label="Exercise notes" defaultValue={e.notes} onEndEditing={ev=>void perform(async()=>{await db.runAsync('UPDATE session_exercises SET notes=? WHERE id=?',ev.nativeEvent.text,e.id)})}/>
-  <Field label="Group label" defaultValue={e.group_key??''} onEndEditing={ev=>void perform(async()=>{await db.runAsync('UPDATE session_exercises SET group_key=? WHERE id=?',ev.nativeEvent.text.trim()||null,e.id);refresh()})}/>
+
   <Row><Button label="Substitute" onPress={()=>{R(e.id);Q('')}}/><Button danger label="Remove exercise" onPress={()=>confirm('Remove exercise','Remove this exercise and its sets?',act(async()=>{await db.withExclusiveTransactionAsync(async tx=>{await tx.runAsync('DELETE FROM sets WHERE se_id=?',e.id);await tx.runAsync('DELETE FROM session_exercises WHERE id=?',e.id)});refresh()}))}/></Row></>}
   </Card>
  })}
@@ -153,6 +156,14 @@ export function SessionScreen(){
  {!locked&&<Button danger label={finished?'Delete workout':'Discard workout'} onPress={()=>confirm('Delete workout','This permanently removes the workout.',act(async()=>{await deleteSession(db,id);router.back()}))}/>}
  </Page>
 }
+
+
+
+
+
+
+
+
 
 
 
