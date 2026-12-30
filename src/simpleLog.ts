@@ -1,7 +1,7 @@
 import type {SQLiteDatabase} from 'expo-sqlite';
 export type Unit='kg'|'lb';
 export type Tracking='Bilateral'|'Unilateral';
-export type SimpleSet={weightKg:number|null;reps:number|null};
+export type SimpleSet={weightKg:number|null;reps:number|null;rir?:number};
 export type SimpleExercise={id:string;name:string;tracking:Tracking;unit:Unit;sets:SimpleSet[];targetRir?:number|null};
 export const SPLITS={
  ppl:{label:'Push / Pull / Legs',days:['Push','Pull','Legs']},
@@ -18,7 +18,7 @@ export type SplitLog={day:string;days?:string[];lists:Record<string,SimpleExerci
 export type SimpleLog={version:2;activeSplit:SplitId|null;splits:Record<SplitId,SplitLog>};
 export const simpleKey='simpleLogV1';
 export const newId=()=>Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,10);
-export const emptySet=():SimpleSet=>({weightKg:null,reps:null});
+export const emptySet=():SimpleSet=>({weightKg:null,reps:null,rir:0});
 export function resizeSets(sets:SimpleSet[],count:number):SimpleSet[]{
  const n=Math.max(1,Math.min(100,Math.floor(count)));
  return Array.from({length:n},(_,i)=>sets[i]??emptySet());
@@ -57,8 +57,9 @@ function validateEntries(entries:unknown,defaultUnit:Unit):SimpleExercise[]{
   if(!e||typeof e.id!=='string'||typeof e.name!=='string'||!['Bilateral','Unilateral'].includes(e.tracking)||!Array.isArray(e.sets)||!e.sets.length||e.sets.length>100)throw new Error('The exercise list could not be read.');
   const unit=e.unit??defaultUnit;if(!['kg','lb'].includes(unit))throw new Error('Invalid weight unit.');
   if(e.targetRir!=null&&(!Number.isInteger(e.targetRir)||e.targetRir<0||e.targetRir>10))throw new Error('Invalid target RIR.');
-  for(const s of e.sets)if(!s||(s.weightKg!=null&&(!Number.isFinite(s.weightKg)||s.weightKg<0))||(s.reps!=null&&(!Number.isInteger(s.reps)||s.reps<0)))throw new Error('The exercise list contains invalid sets.');
-  return {...e,unit,targetRir:e.targetRir??0} as SimpleExercise;
+  for(const s of e.sets)if(!s||(s.weightKg!=null&&(!Number.isFinite(s.weightKg)||s.weightKg<0))||(s.reps!=null&&(!Number.isInteger(s.reps)||s.reps<0))||(s.rir!=null&&(!Number.isInteger(s.rir)||s.rir<0||s.rir>10)))throw new Error('The exercise list contains invalid sets.');
+  // Older logs stored one RIR per exercise: copy it onto sets that have none.
+  return {...e,unit,targetRir:e.targetRir??0,sets:e.sets.map((s:SimpleSet)=>({...s,rir:s.rir??e.targetRir??0}))} as SimpleExercise;
  });
 }
 export function parseSimpleLog(raw:string):SimpleLog{

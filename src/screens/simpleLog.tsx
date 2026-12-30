@@ -53,12 +53,25 @@ function NumberBox({label,value,unit,decimal,onChange}:{label:string;value:strin
 const SetInput=memo(function SetInput({index,set,unit,onChange}:{index:number;set:SimpleSet;unit:Unit;onChange:(i:number,patch:Partial<SimpleSet>)=>void}){
  const c=useColors();const [weight,W]=useState(()=>format(set.weightKg,unit));
  useEffect(()=>{W(format(set.weightKg,unit))},[unit]);
+ const rir=set.rir??0;
  const editWeight=(s:string)=>{
   W(s);if(!s.trim()){onChange(index,{weightKg:null});return}
   const n=num(s);if(n!=null&&n<=100000)onChange(index,{weightKg:toKg(n,unit)});
  };
  return <View style={{gap:9,paddingTop:12,borderTopWidth:1,borderTopColor:c.line}}>
-  <Text style={{color:c.text,fontSize:15,fontWeight:'700'}}>Set {index+1}</Text>
+  <View style={{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:8}}>
+   <Text style={{color:c.text,fontSize:15,fontWeight:'700'}}>Set {index+1}</Text>
+   <View style={{flexDirection:'row',alignItems:'center',gap:6}}>
+    <Text style={{color:c.mute,fontSize:13,fontWeight:'600'}}>RIR</Text>
+    {([-1,1] as const).map(d=>{const off=d<0?rir<=0:rir>=10;return <React.Fragment key={d}>
+     {d>0&&<Text accessibilityLabel={'Set '+(index+1)+' RIR '+rir} style={{minWidth:28,textAlign:'center',fontSize:17,fontWeight:'700',color:c.text,fontVariant:['tabular-nums']}}>{rir}</Text>}
+     <ScalePressable accessibilityRole="button" accessibilityLabel={(d<0?'Decrease':'Increase')+' RIR for set '+(index+1)} disabled={off} onPress={()=>onChange(index,{rir:rir+d})}
+      style={{width:36,height:36,borderRadius:18,backgroundColor:c.fill,borderWidth:1,borderColor:c.line,alignItems:'center',justifyContent:'center',opacity:off?0.4:1}}>
+      <Text style={{color:c.text,fontSize:19,fontWeight:'600'}}>{d<0?'−':'+'}</Text>
+     </ScalePressable>
+    </React.Fragment>})}
+   </View>
+  </View>
   <View style={{flexDirection:'row',gap:10}}>
    <NumberBox label="Weight" value={weight} unit={unit==='lb'?'lbs':'kg'} decimal onChange={editWeight}/>
    <NumberBox label="Reps" value={set.reps==null?'':String(set.reps)} onChange={s=>{
@@ -75,7 +88,7 @@ const ExerciseCard=memo(function ExerciseCard({exercise,update,remove,showBox,ha
  const resize=(n:number)=>{
   if(!Number.isInteger(n)||n<1||n>100){C(String(exercise.sets.length));return}
   const apply=()=>{C(String(n));update(exercise.id,e=>({...e,sets:resizeSets(e.sets,n)}))};
-  const dropping=exercise.sets.slice(n).some(s=>s.weightKg!=null||s.reps!=null);
+  const dropping=exercise.sets.slice(n).some(s=>s.weightKg!=null||s.reps!=null||!!s.rir);
   if(n<exercise.sets.length&&dropping){
    C(String(exercise.sets.length));
    showBox('Remove sets?','The extra sets contain recorded values.',[
@@ -116,18 +129,6 @@ const ExerciseCard=memo(function ExerciseCard({exercise,update,remove,showBox,ha
      style={{width:42,textAlign:'center',fontSize:19,fontWeight:'700',color:c.text,padding:0,fontVariant:['tabular-nums']}}/>
     <ScalePressable accessibilityRole="button" accessibilityLabel="Add one set" disabled={exercise.sets.length>=100} onPress={()=>resize(exercise.sets.length+1)}
      style={{width:36,height:36,borderRadius:18,backgroundColor:c.fill,borderWidth:1,borderColor:c.line,alignItems:'center',justifyContent:'center',opacity:exercise.sets.length>=100?0.4:1}}>
-     <Text style={{color:c.text,fontSize:21}}>+</Text></ScalePressable>
-   </View>
-  </View>
-  <View style={{flexDirection:'row',justifyContent:'space-between',alignItems:'center'}}>
-   <Text style={{fontSize:16,fontWeight:'600',color:c.text}}>RIR</Text>
-   <View style={{flexDirection:'row',alignItems:'center',gap:8}}>
-    <ScalePressable accessibilityRole="button" accessibilityLabel="Decrease target RIR" disabled={(exercise.targetRir??0)<=0} onPress={()=>update(exercise.id,e=>({...e,targetRir:Math.max(0,(e.targetRir??0)-1)}))}
-     style={{width:36,height:36,borderRadius:18,backgroundColor:c.fill,borderWidth:1,borderColor:c.line,alignItems:'center',justifyContent:'center',opacity:(exercise.targetRir??0)<=0?0.4:1}}>
-     <Text style={{color:c.text,fontSize:21}}>−</Text></ScalePressable>
-    <Text accessibilityLabel={'Target RIR '+(exercise.targetRir??0)} style={{width:42,textAlign:'center',fontSize:19,fontWeight:'700',color:c.text,fontVariant:['tabular-nums']}}>{exercise.targetRir??0}</Text>
-    <ScalePressable accessibilityRole="button" accessibilityLabel="Increase target RIR" disabled={(exercise.targetRir??0)>=10} onPress={()=>update(exercise.id,e=>({...e,targetRir:Math.min(10,(e.targetRir??0)+1)}))}
-     style={{width:36,height:36,borderRadius:18,backgroundColor:c.fill,borderWidth:1,borderColor:c.line,alignItems:'center',justifyContent:'center',opacity:exercise.targetRir===10?0.4:1}}>
      <Text style={{color:c.text,fontSize:21}}>+</Text></ScalePressable>
    </View>
   </View>

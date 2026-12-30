@@ -7,16 +7,26 @@ import * as Haptics from 'expo-haptics';
 import {AnimatedBox} from '../AnimatedBox';
 import {AnimatedBar,Entrance,ScalePressable,useMotion} from '../motion';
 import {Button,Card,Page,useColors} from '../ui';
+import {hideRestAlert,showRestAlert} from '../RestAlert';
 import {TimerState,initialTimer,parseTimer,remainingSeconds} from '../timer';
-const key='restTimerV1';
+const key='restTimerV1',alertId='rest-timer',channel='rest-timer-v2';
 const clock=(n:number)=>String(Math.floor(n/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0');
 async function cancelAlert(id:string|null){
- if(id)try{await Notifications.cancelScheduledNotificationAsync(id)}catch{}
+ // The fixed id also catches an alert whose id was never saved. Older saved ids are cancelled too.
+ for(const i of new Set([alertId,id??alertId])){
+  try{await Notifications.cancelScheduledNotificationAsync(i)}catch{}
+  try{await Notifications.dismissNotificationAsync(i)}catch{}
+ }
+}
+async function allowAlerts(){
+ await Notifications.setNotificationChannelAsync(channel,{name:'Rest timer',importance:Notifications.AndroidImportance.MAX,sound:'default',enableVibrate:true,vibrationPattern:[0,300,150,300]});
+ return (await Notifications.requestPermissionsAsync()).granted;
 }
 async function scheduleAlert(end:number){
  return Notifications.scheduleNotificationAsync({
-  content:{title:'Rest complete',body:'Time for your next set.',sound:'default'},
-  trigger:{type:Notifications.SchedulableTriggerInputTypes.DATE,date:new Date(end),channelId:'rest-timer'}
+  identifier:alertId,
+  content:{title:'Rest Timer Finished',body:'Your rest period is over. Time to get back to training!',sound:'default',data:{type:'rest'}},
+  trigger:{type:Notifications.SchedulableTriggerInputTypes.DATE,date:new Date(end),channelId:channel}
  });
 }
 const DialTicks=React.memo(function DialTicks({size,arc,track,accent}:{size:number;arc:Animated.Value;track:string;accent:string}){
@@ -88,15 +98,17 @@ export function TimerScreen({visible=true}:{visible?:boolean}){
    const time=Date.now();if(ref.current.endsAt!==null)N(time);
    const t=ref.current;
    if(t.endsAt!==null&&remainingSeconds(t,time)===0){
+    const late=time-t.endsAt;
     commit({...t,remaining:0,endsAt:null,notificationId:null});
-    void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(()=>{});
+    if(late<600000)showRestAlert();
+    if(late<3000)void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(()=>{});
    }
   };
   tick();
   const end=ref.current.endsAt;
   if(end===null)return;
   if(!visible){const timeout=setTimeout(tick,Math.max(0,end-Date.now())+30);return()=>clearTimeout(timeout)}
-  const interval=setInterval(tick,1000);return()=>clearInterval(interval);
+  const interval=setInterval(tick,250);return()=>clearInterval(interval);
  },[active,ready,commit,visible,timer.endsAt]);
  const run=async(fn:()=>Promise<void>)=>{
   if(lock.current||!ready)return;lock.current=true;B(true);
@@ -106,33 +118,38 @@ export function TimerScreen({visible=true}:{visible?:boolean}){
   const t=ref.current;if(t.endsAt!==null)return;
   const remaining=t.remaining>0?t.remaining:t.duration,end=Date.now()+remaining*1000;
   let notificationId:string|null=null,alerts=t.alerts;
+  hideRestAlert();await cancelAlert(t.notificationId);
   if(alerts){
-   try{notificationId=await scheduleAlert(end)}catch{alerts=false;M('Could not schedule the alert. Check notification permissions.')}
+   try{
+    if(await allowAlerts())notificationId=await scheduleAlert(end);
+    else M('Allow notifications in your phone settings to receive rest alerts.');
+   }catch{M('Could not schedule the alert. Check notification permissions.')}
   }
   N(Date.now());commit({...t,remaining,endsAt:end,notificationId,alerts});
  });
  const pause=()=>void run(async()=>{
+  hideRestAlert();
   const t=ref.current,remaining=remainingSeconds(t);await cancelAlert(t.notificationId);
   commit({...t,remaining,endsAt:null,notificationId:null});
  });
  const reset=()=>void run(async()=>{
+  hideRestAlert();
   const t=ref.current;await cancelAlert(t.notificationId);
   commit({...t,remaining:t.duration,endsAt:null,notificationId:null});
  });
  const duration=(seconds:number)=>void run(async()=>{
+  hideRestAlert();
   const t=ref.current;await cancelAlert(t.notificationId);
   const n=Math.max(15,Math.min(3600,seconds));
   commit({...t,duration:n,remaining:n,endsAt:null,notificationId:null});
  });
  const toggleAlerts=()=>void run(async()=>{
   const t=ref.current;
-  if(t.alerts){await cancelAlert(t.notificationId);commit({...t,alerts:false,notificationId:null});return}
-  await Notifications.setNotificationChannelAsync('rest-timer',{name:'Rest timer',importance:Notifications.AndroidImportance.HIGH,sound:'default'});
-  const permission=await Notifications.requestPermissionsAsync();
-  if(!permission.granted){M('Allow notifications in your phone settings to receive rest alerts.');return}
+  if(t.alerts){await cancelAlert(t.notificationId);commit({...t,alerts:false,alertsOff:true,notificationId:null});return}
+  if(!await allowAlerts()){M('Allow notifications in your phone settings to receive rest alerts.');return}
   let id:string|null=null;
   if(t.endsAt!==null&&t.endsAt>Date.now())id=await scheduleAlert(t.endsAt);
-  commit({...t,alerts:true,notificationId:id});
+  commit({...t,alerts:true,alertsOff:false,notificationId:id});
  });
  const remaining=remainingSeconds(timer,now),running=timer.endsAt!==null;
  return <SafeAreaView edges={['top']} style={{flex:1,backgroundColor:c.bg}}><Page>

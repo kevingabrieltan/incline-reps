@@ -10,7 +10,7 @@ const tabs:MainTab[]=['Home','Log','Calendar','Timer'];
 export function MainTabs({home,log,calendar,timer,tab,onTab}:{home:React.ReactNode;log:React.ReactNode;calendar:React.ReactNode;timer:React.ReactNode;tab:MainTab;onTab:(tab:MainTab)=>void}){
  const c=useColors(),{reduced}=useMotion();
  const [width,W]=useState(0),position=useSharedValue(tabs.indexOf(tab));
- const visited=useRef(new Set<MainTab>(['Home']));visited.current.add(tab);
+ const visited=useRef(new Set<MainTab>(['Home','Timer']));visited.current.add(tab);
  useEffect(()=>{
   if(reduced){position.value=tabs.indexOf(tab);return}
   position.value=withSpring(tabs.indexOf(tab),{stiffness:320,damping:28,mass:0.75});
