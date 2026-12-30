@@ -1,12 +1,36 @@
 # Incline Reps
 
-An offline-first Android bodybuilding logbook built with Expo, React Native, Expo Router, TypeScript and Expo SQLite. The app stores workout data on the device. No account is needed to use an installed build.
+An offline-first Android workout logbook built with Expo and React Native. Your data stays on your device, and no account is needed to use the installed app.
+
+## Features
+
+**Log**
+- Training splits: Push/Pull/Legs, Upper/Lower, Anterior/Posterior, Torso/Limbs, Full body, Body part, or your own custom workouts
+- Weight, reps and RIR (0–10) for every set
+- kg or lbs, and bilateral or unilateral tracking, per exercise
+- Drag to reorder exercises
+- Export and restore a backup of your exercise list
+
+**Calendar**
+- Set up a weekly training plan with workout and rest days
+- Tap any date to change its workout
+
+**Rest timer**
+- Presets from 60 seconds to 5 minutes, adjustable in 15-second steps
+- Keeps accurate time when the app is minimized or the phone is locked
+- Notification, sound and vibration when rest ends
+- In-app "Rest complete" banner
+
+**Home**
+- Today's planned workout and an overview of your training
+
+## Tech stack
+
+Expo SDK 58, React Native, Expo Router, TypeScript, Expo SQLite, Reanimated and Expo Notifications.
 
 ## Run locally
 
-Install a Node.js LTS release compatible with Expo SDK 58 (minimum 22.13). The included tests use Node's built-in TypeScript support and SQLite module; Node 24 LTS is recommended.
-
-In PowerShell, from the project folder
+Requires Node.js 22.13 or newer (Node 24 LTS recommended).
 
 ```powershell
 npm ci
@@ -15,56 +39,35 @@ npm test
 npx expo start
 ```
 
-Open the development app using a compatible Expo Go installation if supported by the installed SDK, or create a development build using Expo's development-build instructions. Native notification behavior should be checked in a standalone build. The development server is only needed for development.
+Test notifications in a standalone build rather than Expo Go.
 
-## Generate an Android APK
-
-An EAS account and internet access are needed for the cloud build. The build uploads the project to Expo's build service. Review the project and your Expo account's build allowance before starting.
+## Build an Android APK
 
 ```powershell
 npx eas-cli@latest login
-npx eas-cli@latest init
 npx eas-cli@latest build --platform android --profile preview
 ```
 
-Follow the prompts to configure the EAS project and Android signing credentials. Keep the signing credentials available for future updates. Download the APK from the build result page. Open it on your Android device and allow installation from the app you used to open it if Android asks. The production profile creates an Android App Bundle for store distribution.
+If you fork this project, run `npx eas-cli@latest init` to link your own Expo project, and replace the project ID and update URL in `app.json`.
 
-The installed APK bundles the app and does not require Expo Go or Metro. Export a JSON backup before uninstalling or moving devices.
+## Publish an update
+
+For changes to JavaScript and assets:
+
+```powershell
+npx eas-cli@latest update --channel preview --environment preview --platform android --message "Describe the change"
+```
+
+Changes to native settings, such as permissions or the notification icon, need a new build.
 
 ## Project structure
 
-- `app/` — Expo Router screens and navigation.
-- `src/screens/` — dashboard, library, routines, logging, history, analytics, tools and settings.
-- `src/db.ts` — SQLite migrations, exercise seed data and session creation.
-- `src/actions.ts` — routine and session operations.
-- `src/logic.ts` — progression, records, conversions and plate calculations.
-- `src/backupData.ts` — versioned backup validation and transactional restoration.
-- `src/backup.ts` — local file picker, sharing and CSV export.
-- `src/ui.tsx` — shared components and themes.
-- `tests/` — Node tests for calculations, SQLite migrations, snapshots and backup restoration.
-- `assets/` — bundled app branding.
+- `app/` – screens and navigation
+- `src/screens/` – Home, Log, Calendar, Timer and other screens
+- `src/` – shared components, data and logic
+- `tests/` – automated tests
+- `assets/` – icons and splash image
 
-## Main dependencies
+## Notification notes
 
-- Expo, React, React Native and Expo Router for the app and navigation.
-- Expo SQLite for persistent records and migrations.
-- Expo File System, Document Picker and Sharing for local backup files.
-- Expo Notifications, Haptics and Keep Awake for optional workout controls.
-- TypeScript and Node's test runner for development checks.
-
-## Using the app
-
-Create a routine in Workouts, add exercises and configure targets. Start it from Workouts or use Start empty workout on Home. Complete sets explicitly to record them. A running session is saved locally and can be resumed from Home after reopening the app. History opens completed sessions for review and editing. Progress shows exercise trends and direct working sets by muscle.
-
-Use Settings to change units, theme and workout defaults, export JSON or CSV, and restore a JSON backup. Restore currently replaces local data after confirmation. Keep a separate copy of your backup before restoring.
-
-## Calculation notes
-
-Weights are stored in kilograms and converted for display. Normal progression and record calculations use completed working sets. Deload sessions are excluded from previous-session comparisons. Estimated 1RM uses the Epley formula and is labeled as an estimate. Direct muscle volume counts the primary muscle for each working set. Separate-side volume sums the recorded load and repetitions for each side. Assisted and bodyweight exercises have limited load-based analytics.
-
-## Verification and limitations
-
-The source was checked with TypeScript, automated calculation and SQLite tests, and an Android JavaScript bundle export. SQLite tests use Node's SQLite adapter, not an Android device. Standalone APK generation, installation, device notifications, and airplane-mode behavior require an Android build and device verification.
-
-Optional training blocks, readiness ratings, exercise rotation and extended recovery views are deferred. Plateau detection, full top-set analysis, undo, a configurable reminder time and advanced indirect muscle-volume estimates remain incomplete. Group rounds use a shared group label and automatic rest after a completed round. Backup merge is unavailable. This project should receive device testing before being relied on as a production release.
-
+Some phones delay background alerts to save battery. If that happens, set the app's battery use to **Unrestricted**. Silent mode, Do Not Disturb or force-stopping the app can also block alerts.
