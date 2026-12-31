@@ -2,7 +2,8 @@ import {IronLogLogo} from '../Brand';
 import {ReorderList,useReorderScroll} from '../ReorderList';
 import {moveItem} from '../reorder';
 import React,{memo,useCallback,useEffect,useRef,useState} from 'react';
-import {Keyboard,ScrollView,Text,TextInput,View} from 'react-native';
+import {useKeyboardReveal} from '../useKeyboardReveal';
+import {Keyboard,KeyboardAvoidingView,ScrollView,Text,TextInput,View} from 'react-native';
 import Reanimated,{useSharedValue,useAnimatedStyle,withSpring,cancelAnimation} from 'react-native-reanimated';
 import {SafeAreaView} from 'react-native-safe-area-context';
 import {useSQLiteContext} from 'expo-sqlite';
@@ -81,7 +82,7 @@ const SetInput=memo(function SetInput({index,set,unit,onChange}:{index:number;se
  </View>;
 });
 type ShowBox=(title:string,message:string,actions:BoxAction[])=>void;
-const ExerciseCard=memo(function ExerciseCard({exercise,update,remove,showBox,handle}:{exercise:SimpleExercise;update:Update;remove:(id:string)=>void;showBox:ShowBox;handle:React.ReactNode}){
+const ExerciseCard=memo(function ExerciseCard({exercise,update,remove,showBox,handle,reveal}:{exercise:SimpleExercise;update:Update;remove:(id:string)=>void;showBox:ShowBox;handle:React.ReactNode;reveal:()=>void}){
  const c=useColors();const [name,N]=useState(exercise.name),[count,C]=useState(String(exercise.sets.length)),[expanded,E]=useState(false);
  const toggle=()=>{if(expanded)Keyboard.dismiss();E(v=>!v)};
  const changeSet=useCallback((index:number,patch:Partial<SimpleSet>)=>update(exercise.id,e=>({...e,sets:e.sets.map((s,i)=>i===index?{...s,...patch}:s)})),[exercise.id,update]);
@@ -100,7 +101,7 @@ const ExerciseCard=memo(function ExerciseCard({exercise,update,remove,showBox,ha
  return <Card>
   <View style={{flexDirection:'row',alignItems:'center',gap:10}}>
    {handle}
-   <TextInput accessibilityLabel="Exercise name" multiline submitBehavior="submit" value={name} onChangeText={s=>{N(s);if(s.trim())update(exercise.id,e=>({...e,name:s}))}}
+   <TextInput accessibilityLabel="Exercise name" multiline submitBehavior="submit" value={name} onFocus={reveal} onContentSizeChange={reveal} onChangeText={s=>{N(s);if(s.trim())update(exercise.id,e=>({...e,name:s}))}}
     onEndEditing={()=>{const clean=name.trim()||exercise.name.trim()||'Exercise';N(clean);update(exercise.id,e=>({...e,name:clean}))}}
     style={{flex:1,minWidth:0,fontSize:23,fontWeight:'700',letterSpacing:-0.6,color:c.text,padding:0,textAlign:'left',writingDirection:'ltr',textAlignVertical:'center'}}/>
    <ScalePressable accessibilityRole="button" accessibilityLabel={(expanded?'Collapse ':'Expand ')+exercise.name} accessibilityState={{expanded}} onPress={toggle}
@@ -138,7 +139,7 @@ const ExerciseCard=memo(function ExerciseCard({exercise,update,remove,showBox,ha
 });
 export function SimpleLogScreen({workoutRequest}:{workoutRequest?:WorkoutRequest|null}={}){
  const db=useSQLiteContext(),c=useColors();
- const reorderScroll=useReorderScroll();
+ const reorderScroll=useReorderScroll(),keyboard=useKeyboardReveal(reorderScroll.pageProps.ref,reorderScroll.offset);
  const [log,L]=useState<SimpleLog|null>(null),ref=useRef<SimpleLog|null>(null),queue=useRef<Promise<unknown>>(Promise.resolve());
  const revision=useRef(0);const [error,E]=useState(''),[adding,A]=useState(false),[newName,N]=useState('');
  const load=useCallback(async()=>{
@@ -211,7 +212,7 @@ export function SimpleLogScreen({workoutRequest}:{workoutRequest?:WorkoutRequest
   const old=ref.current;if(!old?.activeSplit)return;
   const id=old.activeSplit;persist({...old,splits:{...old.splits,[id]:{...old.splits[id],day}}});A(false);N('');
  };
- return <SafeAreaView edges={['top']} style={{flex:1,backgroundColor:c.bg}}><Page scrollProps={reorderScroll.pageProps}>
+ return <SafeAreaView edges={['top']} style={{flex:1,backgroundColor:c.bg}}><KeyboardAvoidingView behavior="padding" enabled={keyboard.open} style={{flex:1}}><Page scrollProps={{...reorderScroll.pageProps,onLayout:keyboard.reveal}}>
   <View style={{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:10}}>
    <View style={{flexDirection:'row',alignItems:'center',gap:12,flexShrink:1}}>
     <IronLogLogo size={44}/>
@@ -254,8 +255,8 @@ export function SimpleLogScreen({workoutRequest}:{workoutRequest?:WorkoutRequest
   {log?.activeSplit&&currentExercises(log).length===0&&!adding&&<Card><Label heading>No exercises yet</Label><Label muted>Tap Add exercise to create your first entry.</Label></Card>}
   {log&&<ReorderList items={currentExercises(log)} scroll={reorderScroll}
    onMove={(from,to)=>{const old=ref.current;if(old)persist(withExercises(old,es=>moveItem(es,from,to)))}}
-   renderItem={(e,handle)=><ExerciseCard exercise={e} update={update} remove={remove} showBox={showBox} handle={handle}/>}/>}
- </Page>
+   renderItem={(e,handle)=><ExerciseCard exercise={e} update={update} remove={remove} showBox={showBox} handle={handle} reveal={keyboard.reveal}/>}/>}
+ </Page></KeyboardAvoidingView>
   <AnimatedBox visible={splitOpen} title="Training split" message="Choose your current training split." onClose={()=>S(false)}>
    <ScrollView style={{maxHeight:340}} contentContainerStyle={{gap:8}}>
    {splitIds.map(id=><ScalePressable key={id} accessibilityRole="button" accessibilityState={{selected:log?.activeSplit===id}} onPress={()=>chooseSplit(id)}
