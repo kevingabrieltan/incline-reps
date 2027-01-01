@@ -9,6 +9,8 @@ import {SafeAreaView} from 'react-native-safe-area-context';
 import {useSQLiteContext} from 'expo-sqlite';
 import {Button,Card,Label,Page,useColors} from '../ui';
 import {Entrance,ScalePressable,useMotion,ContentDisclosure,MotionChevron} from '../motion';
+import {HistoryExercise,HistorySet,Workout,completeWorkout,insertWorkout,linkNew,loadHistory,previousFor} from '../history';
+import {WorkoutComplete} from '../WorkoutComplete';
 import {fromKg,toKg,num} from '../logic';
 import {SimpleExercise,SimpleLog,SimpleSet,Tracking,Unit,emptySet,loadSimpleLog,newId,resizeSets,saveSimpleLog,SPLITS,SplitId,splitIds,currentExercises,withExercises,daysFor,editCustomDays} from '../simpleLog';
 import {exportData,pickBackup,restoreData,shareFile} from '../backup';
@@ -51,10 +53,12 @@ function NumberBox({label,value,unit,decimal,onChange}:{label:string;value:strin
   </View>
  </View>;
 }
-const SetInput=memo(function SetInput({index,set,unit,onChange}:{index:number;set:SimpleSet;unit:Unit;onChange:(i:number,patch:Partial<SimpleSet>)=>void}){
+const SetInput=memo(function SetInput({index,set,unit,previous,onChange}:{previous?:HistoryExercise;index:number;set:SimpleSet;unit:Unit;onChange:(i:number,patch:Partial<SimpleSet>)=>void}){
  const c=useColors();const [weight,W]=useState(()=>format(set.weightKg,unit));
  useEffect(()=>{W(format(set.weightKg,unit))},[unit]);
  const rir=set.rir??0;
+ useEffect(()=>{if(set.weightKg==null)W('')},[set.weightKg]);
+ const last:HistorySet|undefined=previous?.sets.find(s=>s.set===index+1);
  const editWeight=(s:string)=>{
   W(s);if(!s.trim()){onChange(index,{weightKg:null});return}
   const n=num(s);if(n!=null&&n<=100000)onChange(index,{weightKg:toKg(n,unit)});
@@ -73,6 +77,7 @@ const SetInput=memo(function SetInput({index,set,unit,onChange}:{index:number;se
     </React.Fragment>})}
    </View>
   </View>
+  <Text style={{color:c.mute,fontSize:13}}>{!previous?'Previous: no record yet':!last?'Previous: —':'Previous: '+(last.weightKg==null?'':format(last.weightKg,unit)+(unit==='lb'?' lbs':' kg')+' × ')+last.reps+' reps'}</Text>
   <View style={{flexDirection:'row',gap:10}}>
    <NumberBox label="Weight" value={weight} unit={unit==='lb'?'lbs':'kg'} decimal onChange={editWeight}/>
    <NumberBox label="Reps" value={set.reps==null?'':String(set.reps)} onChange={s=>{
@@ -82,7 +87,7 @@ const SetInput=memo(function SetInput({index,set,unit,onChange}:{index:number;se
  </View>;
 });
 type ShowBox=(title:string,message:string,actions:BoxAction[])=>void;
-const ExerciseCard=memo(function ExerciseCard({exercise,update,remove,showBox,handle,reveal}:{exercise:SimpleExercise;update:Update;remove:(id:string)=>void;showBox:ShowBox;handle:React.ReactNode;reveal:()=>void}){
+const ExerciseCard=memo(function ExerciseCard({exercise,update,remove,showBox,handle,reveal,previous}:{previous?:HistoryExercise;exercise:SimpleExercise;update:Update;remove:(id:string)=>void;showBox:ShowBox;handle:React.ReactNode;reveal:()=>void}){
  const c=useColors();const [name,N]=useState(exercise.name),[count,C]=useState(String(exercise.sets.length)),[expanded,E]=useState(false);
  const toggle=()=>{if(expanded)Keyboard.dismiss();E(v=>!v)};
  const changeSet=useCallback((index:number,patch:Partial<SimpleSet>)=>update(exercise.id,e=>({...e,sets:e.sets.map((s,i)=>i===index?{...s,...patch}:s)})),[exercise.id,update]);
@@ -133,7 +138,7 @@ const ExerciseCard=memo(function ExerciseCard({exercise,update,remove,showBox,ha
      <Text style={{color:c.text,fontSize:21}}>+</Text></ScalePressable>
    </View>
   </View>
-  {exercise.sets.map((set,i)=><SetInput key={i} index={i} set={set} unit={exercise.unit} onChange={changeSet}/>)}
+  {exercise.sets.map((set,i)=><SetInput key={i} index={i} set={set} unit={exercise.unit} previous={previous} onChange={changeSet}/>)}
   </View></ContentDisclosure>
  </Card>;
 });
@@ -142,8 +147,9 @@ export function SimpleLogScreen({workoutRequest}:{workoutRequest?:WorkoutRequest
  const reorderScroll=useReorderScroll(),keyboard=useKeyboardReveal(reorderScroll.pageProps.ref,reorderScroll.offset);
  const [log,L]=useState<SimpleLog|null>(null),ref=useRef<SimpleLog|null>(null),queue=useRef<Promise<unknown>>(Promise.resolve());
  const revision=useRef(0);const [error,E]=useState(''),[adding,A]=useState(false),[newName,N]=useState('');
+ const [history,H]=useState<Workout[]>([]),[completed,C]=useState<Workout|null>(null);
  const load=useCallback(async()=>{
-  try{const next=await loadSimpleLog(db);ref.current=next;L(next);E('')}catch(e){E(e instanceof Error?e.message:String(e))}
+  try{const next=await loadSimpleLog(db);ref.current=next;L(next);H(await loadHistory(db));E('')}catch(e){E(e instanceof Error?e.message:String(e))}
  },[db]);
  useEffect(()=>{void load()},[load]);
  const persist=useCallback((next:SimpleLog,customRename?:{names:string[];origins:Array<string|null>})=>{
@@ -185,9 +191,27 @@ export function SimpleLogScreen({workoutRequest}:{workoutRequest?:WorkoutRequest
   {label:'Remove',destructive:true,onPress:()=>{const old=ref.current;if(old)persist(withExercises(old,es=>es.filter(e=>e.id!==id))) }},
   {label:'Cancel'}
  ]),[persist,showBox]);
+ const finish=()=>{
+  const old=ref.current;if(!old)return;
+  if(!completeWorkout(old,history,newId(),Date.now())){showBox('Nothing to finish','Enter reps for at least one set first.',[{label:'OK'}]);return}
+  showBox('Finish workout?','Saves these sets to your history and clears the inputs for next time. Saved workouts cannot be edited yet.',[
+   {label:'Finish',onPress:()=>{
+    const before=ref.current;if(!before)return;
+    const done=completeWorkout(before,history,newId(),Date.now());if(!done)return;
+    ref.current=done.log;L(done.log);
+    queue.current=queue.current.catch(()=>{}).then(()=>db.withTransactionAsync(async()=>{
+     await insertWorkout(db,done.workout);await saveSimpleLog(db,done.log);
+    })).then(()=>{H(h=>[done.workout,...h]);E('');
+      C(done.workout);
+     })
+     .catch(e=>{ref.current=before;L(before);E('Could not save the workout. Your entries are still here.');console.warn('Workout save failed',e)});
+   }},
+   {label:'Cancel'}
+  ]);
+ };
  const add=()=>{
   const name=newName.trim(),old=ref.current;if(!name||!old?.activeSplit)return;
-  persist(withExercises(old,es=>[...es,{id:newId(),name,tracking:'Bilateral',unit:'kg',targetRir:0,sets:[emptySet(),emptySet(),emptySet()]}]));
+  persist(withExercises(old,es=>{const id=newId();return [...es,{id,historyId:linkNew(name,id,old,history,es),name,tracking:'Bilateral',unit:'kg',targetRir:0,sets:[emptySet(),emptySet(),emptySet()]}]}));
   N('');A(false);
  };
  const menu=()=>showBox('Exercise list backup','Save or restore your local data.',[
@@ -255,7 +279,8 @@ export function SimpleLogScreen({workoutRequest}:{workoutRequest?:WorkoutRequest
   {log?.activeSplit&&currentExercises(log).length===0&&!adding&&<Card><Label heading>No exercises yet</Label><Label muted>Tap Add exercise to create your first entry.</Label></Card>}
   {log&&<ReorderList items={currentExercises(log)} scroll={reorderScroll}
    onMove={(from,to)=>{const old=ref.current;if(old)persist(withExercises(old,es=>moveItem(es,from,to)))}}
-   renderItem={(e,handle)=><ExerciseCard exercise={e} update={update} remove={remove} showBox={showBox} handle={handle} reveal={keyboard.reveal}/>}/>}
+   renderItem={(e,handle)=><ExerciseCard exercise={e} update={update} remove={remove} showBox={showBox} handle={handle} reveal={keyboard.reveal} previous={previousFor(e,history)}/>}/>}
+  {log?.activeSplit&&currentExercises(log).length>0&&<Button primary label="Finish workout" onPress={finish}/>}
  </Page></KeyboardAvoidingView>
   <AnimatedBox visible={splitOpen} title="Training split" message="Choose your current training split." onClose={()=>S(false)}>
    <ScrollView style={{maxHeight:340}} contentContainerStyle={{gap:8}}>
@@ -291,6 +316,7 @@ export function SimpleLogScreen({workoutRequest}:{workoutRequest?:WorkoutRequest
    <Button primary label="Save workouts" onPress={saveWorkouts}/>
    <Button label="Cancel" onPress={()=>D(false)}/>
   </AnimatedBox>
+  <WorkoutComplete workout={completed} onClose={()=>C(null)}/>
   <AnimatedBox visible={box!==null} title={box?.title??''} message={box?.message} actions={box?.actions} onClose={()=>B(null)}/>
  </SafeAreaView>;
 }

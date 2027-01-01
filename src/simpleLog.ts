@@ -2,7 +2,7 @@ import type {SQLiteDatabase} from 'expo-sqlite';
 export type Unit='kg'|'lb';
 export type Tracking='Bilateral'|'Unilateral';
 export type SimpleSet={weightKg:number|null;reps:number|null;rir?:number};
-export type SimpleExercise={id:string;name:string;tracking:Tracking;unit:Unit;sets:SimpleSet[];targetRir?:number|null};
+export type SimpleExercise={id:string;name:string;tracking:Tracking;unit:Unit;sets:SimpleSet[];targetRir?:number|null;historyId?:string};
 export const SPLITS={
  ppl:{label:'Push / Pull / Legs',days:['Push','Pull','Legs']},
  upperLower:{label:'Upper / Lower',days:['Upper','Lower']},
