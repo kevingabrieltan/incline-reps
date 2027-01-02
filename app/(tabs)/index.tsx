@@ -28,5 +28,5 @@ export default function Home(){
  const openToday=()=>{const plan=today.plan;if(plan?.kind==='workout')openWorkout(plan.split,plan.day);else T('Log')};
  return <MainTabs tab={tab} onTab={T} home={<HomeDashboard visible={tab==='Home'} todayWorkout={today} onOpenLog={openToday}/>}
   calendar={<CalendarScreen visible={tab==='Calendar'} onOpenWorkout={openWorkout} onScheduleChange={()=>void refresh()}/>}
-  log={<SimpleLogScreen workoutRequest={request}/>} timer={<TimerScreen visible={tab==='Timer'}/>}/>;
+  log={<SimpleLogScreen workoutRequest={request} onHome={()=>T('Home')}/>} timer={<TimerScreen visible={tab==='Timer'}/>}/>;
 }

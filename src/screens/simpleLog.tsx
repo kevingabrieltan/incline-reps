@@ -142,7 +142,7 @@ const ExerciseCard=memo(function ExerciseCard({exercise,update,remove,showBox,ha
   </View></ContentDisclosure>
  </Card>;
 });
-export function SimpleLogScreen({workoutRequest}:{workoutRequest?:WorkoutRequest|null}={}){
+export function SimpleLogScreen({workoutRequest,onHome}:{workoutRequest?:WorkoutRequest|null;onHome?:()=>void}={}){
  const db=useSQLiteContext(),c=useColors();
  const reorderScroll=useReorderScroll(),keyboard=useKeyboardReveal(reorderScroll.pageProps.ref,reorderScroll.offset);
  const [log,L]=useState<SimpleLog|null>(null),ref=useRef<SimpleLog|null>(null),queue=useRef<Promise<unknown>>(Promise.resolve());
@@ -316,7 +316,7 @@ export function SimpleLogScreen({workoutRequest}:{workoutRequest?:WorkoutRequest
    <Button primary label="Save workouts" onPress={saveWorkouts}/>
    <Button label="Cancel" onPress={()=>D(false)}/>
   </AnimatedBox>
-  <WorkoutComplete workout={completed} onClose={()=>C(null)}/>
+  <WorkoutComplete workout={completed} history={history} onClose={()=>C(null)} onHome={()=>{C(null);onHome?.()}}/>
   <AnimatedBox visible={box!==null} title={box?.title??''} message={box?.message} actions={box?.actions} onClose={()=>B(null)}/>
  </SafeAreaView>;
 }

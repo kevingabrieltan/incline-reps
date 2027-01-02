@@ -2,7 +2,7 @@ import type {SQLiteDatabase} from 'expo-sqlite';
 import type {SimpleExercise,SimpleLog,SplitId} from './simpleLog';
 
 export type HistorySet={set:number;weightKg:number|null;reps:number;rir:number};
-export type HistoryExercise={exerciseId:string;name:string;order:number;sets:HistorySet[]};
+export type HistoryExercise={exerciseId:string;name:string;order:number;unit?:'kg'|'lb';sets:HistorySet[]};
 export type Workout={id:string;date:string;completedAt:number;durationSeconds:null;split:SplitId;day:string;exercises:HistoryExercise[]};
 /** One settings row per finished workout: no schema change, and backups include it. */
 export const historyPrefix='history:';
@@ -30,7 +30,7 @@ export function completeWorkout(log:SimpleLog,history:Workout[],id:string,now:nu
  const {day,lists}=log.splits[split],list=lists[day]??[];
  const exercises=list.flatMap((e,order)=>{
   const sets=e.sets.flatMap((s,i)=>s.reps!=null&&s.reps>0?[{set:i+1,weightKg:s.weightKg,reps:s.reps,rir:s.rir??0}]:[]);
-  return sets.length?[{exerciseId:historyKey(e,history),name:e.name,order:order+1,sets}]:[];
+  return sets.length?[{exerciseId:historyKey(e,history),name:e.name,order:order+1,unit:e.unit,sets}]:[];
  });
  if(!exercises.length)return null;
  const d=new Date(now),two=(n:number)=>String(n).padStart(2,'0');

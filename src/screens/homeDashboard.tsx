@@ -7,16 +7,30 @@ import {Entrance,ScalePressable} from '../motion';
 import {Page,useColors} from '../ui';
 import {SimpleLog,SPLITS,parseSimpleLog,simpleKey} from '../simpleLog';
 import {dateFromKey} from '../workoutCalendar';
+import {Workout,historyKey,loadHistory} from '../history';
+import {compare,recordsOf,setsText,statusText,weightChange,weightText} from '../progress';
 import type {TodayWorkout} from '../useTodayWorkout';
 
+function LastResult({id,history}:{id:string;history:Workout[]}){
+ const c=useColors(),[latest,before]=recordsOf(id,history);
+ if(!latest)return <Text style={{color:c.mute,fontSize:13}}>No completed workout yet</Text>;
+ const {status,total}=compare(latest.exercise,before?.exercise);
+ const weight=weightChange(latest.exercise,before?.exercise);
+ return <View style={{gap:2,marginTop:3}}>
+  <Text style={{color:c.text,fontSize:13,fontWeight:'600',fontVariant:['tabular-nums']}}>{setsText(latest.exercise)}</Text>
+  {status==='changed'&&<Text style={{color:c.mute,fontSize:12}}>Before: {setsText(before.exercise)}</Text>}
+  {!!weight&&<Text style={{color:weight>0?c.accent:c.danger,fontSize:12,fontWeight:'600'}}>{weight>0?'▲ +':'▼ −'}{weightText(Math.abs(weight),latest.exercise.unit)} top weight vs previous</Text>}
+  {status!=='first'&&status!=='changed'&&!(status==='same'&&weight)&&<Text style={{color:status==='up'?c.accent:status==='down'?c.danger:c.mute,fontSize:12,fontWeight:'600'}}>{status==='up'?'▲ ':status==='down'?'▼ ':''}{statusText(status,total)}{status==='same'?'':' vs previous'}</Text>}
+ </View>;
+}
 export function HomeDashboard({visible,todayWorkout,onOpenLog}:{visible:boolean;todayWorkout:TodayWorkout;onOpenLog:()=>void}){
  const db=useSQLiteContext(),c=useColors();
  const [log,setLog]=useState<SimpleLog|null>(null),[error,setError]=useState('');
- const [loaded,setLoaded]=useState(false);
+ const [loaded,setLoaded]=useState(false),[history,setHistory]=useState<Workout[]>([]);
  const load=useCallback(async()=>{
   try{
    const row=await db.getFirstAsync<{value:string}>('SELECT value FROM settings WHERE key=?',simpleKey);
-   setLog(row?parseSimpleLog(row.value):null);setError('');
+   setLog(row?parseSimpleLog(row.value):null);setHistory(await loadHistory(db));setError('');
   }catch(e){setError(e instanceof Error?e.message:'Could not read your workout.')}finally{setLoaded(true)}
  },[db]);
  useEffect(()=>{
@@ -65,7 +79,7 @@ export function HomeDashboard({visible,todayWorkout,onOpenLog}:{visible:boolean;
     {exercises.length?exercises.map((e,i)=><ScalePressable key={e.id} accessibilityRole="button" onPress={onOpenLog}
      style={{flexDirection:'row',alignItems:'center',gap:12,paddingVertical:8,borderTopWidth:1,borderTopColor:c.line}}>
       <View style={{width:34,height:34,borderRadius:11,backgroundColor:c.glow,alignItems:'center',justifyContent:'center'}}><Text style={{color:c.accent,fontWeight:'700'}}>{i+1}</Text></View>
-      <View style={{flex:1,gap:2}}><Text style={{color:c.text,fontSize:16,fontWeight:'600'}}>{e.name}</Text><Text style={{color:c.mute,fontSize:13}}>{e.sets.length} sets · {e.tracking}</Text></View>
+      <View style={{flex:1,gap:2}}><Text style={{color:c.text,fontSize:16,fontWeight:'600'}}>{e.name}</Text><Text style={{color:c.mute,fontSize:13}}>{e.sets.length} sets · {e.tracking}</Text><LastResult id={historyKey(e,history)} history={history}/></View>
       <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{width:20,height:20,alignItems:'center',justifyContent:'center',transform:[{rotate:'-90deg'}]}}>
        <View style={{width:9,height:9,borderRightWidth:2.2,borderBottomWidth:2.2,borderColor:'#FFFFFF',borderBottomRightRadius:2,transform:[{rotate:'45deg'}]}}/>
       </View>
